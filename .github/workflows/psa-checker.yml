@@ -17,6 +17,11 @@ on:
         default: 'restricted' # Can be privileged, baseline, or restricted
         required: false
         type: string
+      exclude_charts:
+        description: 'Whitespace-separated chart paths to skip, e.g. charts of node-level system workloads that need host access'
+        default: ''
+        required: false
+        type: string
 env:
   HEAD_REF: ${{ github.head_ref }}
   PSA_CHECKER_IMAGE: 'us-west1-docker.pkg.dev/moz-fx-platform-artifacts/platform-shared-images/psa-checker'
@@ -38,14 +43,17 @@ jobs:
         id: find_changed_charts
         run: |
           git fetch origin $GITHUB_BASE_REF:$GITHUB_BASE_REF
-          echo matrix_changed_charts=$(git diff --name-only $GITHUB_BASE_REF...HEAD -- '**/k8s/**/*.yaml' '**/k8s/**/*.yml' '**/k8s/**/*.tpl' '**/k8s/**/*.tmpl' | cut -d'/' -f1,2,3 | uniq | jq -R 'split("\n")' | jq -s 'flatten(1)') >> $GITHUB_OUTPUT
-          echo changed_charts=$(git diff --name-only $GITHUB_BASE_REF...HEAD -- '**/k8s/**/*.yaml' '**/k8s/**/*.yml' '**/k8s/**/*.tpl' '**/k8s/**/*.tmpl' | cut -d'/' -f1,2,3 | uniq) >> $GITHUB_OUTPUT
+          charts=$(git diff --name-only $GITHUB_BASE_REF...HEAD -- '**/k8s/**/*.yaml' '**/k8s/**/*.yml' '**/k8s/**/*.tpl' '**/k8s/**/*.tmpl' | cut -d'/' -f1,2,3 | uniq | grep -vxF -f <(printf '%s\n' $EXCLUDE_CHARTS) || true)
+          echo matrix_changed_charts=$(printf '%s' "$charts" | jq -R 'split("\n")' | jq -s 'flatten(1)') >> $GITHUB_OUTPUT
+          echo changed_charts=$charts >> $GITHUB_OUTPUT
         env:
           GITHUB_BASE_REF: ${{ github.base_ref }}
+          EXCLUDE_CHARTS: ${{ inputs.exclude_charts }}
 
   check_pod_security_level:
     runs-on: ubuntu-latest
     needs: get_changed_helm_charts
+    if: needs.get_changed_helm_charts.outputs.matrix_charts != '[]'
     strategy:
       matrix:
         chart: ${{ fromJSON(needs.get_changed_helm_charts.outputs.matrix_charts) }}
