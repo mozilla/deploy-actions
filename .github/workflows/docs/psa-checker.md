@@ -11,6 +11,7 @@ Checks rendered Helm chart manifests against a specified Pod Security Standard l
 | Name        | Required | Type   | Default        | Description                                              |
 | ----------- | -------- | ------ | -------------- | -------------------------------------------------------- |
 | `pss_level` | false    | string | `"restricted"` | PSS level to check against: `privileged`, `baseline`, or `restricted` |
+| `exclude_charts` | false | string | `""` | Whitespace-separated chart paths (as `<dir>/k8s/<chart>`) to skip, for charts of node-level system workloads that need host access |
 
 ## Prerequisites
 
@@ -56,6 +57,18 @@ jobs:
     uses: mozilla/deploy-actions/.github/workflows/psa-checker.yml@main
     with:
       pss_level: baseline
+```
+
+### Skipping charts that can't meet any PSS level
+
+Charts of node-level system workloads (node exporters, GPU driver installers, security agents) need host namespaces, `hostPath` volumes or `privileged` containers, which fail even `baseline`. Skip them instead of lowering the level for every chart:
+
+```yaml
+  check-pss:
+    needs: validate
+    uses: mozilla/deploy-actions/.github/workflows/psa-checker.yml@main
+    with:
+      exclude_charts: platform-shared/k8s/bootstrap
 ```
 
 ## Troubleshooting
