@@ -76,6 +76,9 @@ jobs:
             parameter_args_file=$(mktemp)
             trap 'rm -f "$parameter_args_file"' EXIT
 
+            # Argo CD source files follow .argocd-source-$tenant-$env-$region-$chart.yaml
+            source_prefix="${MATRIX_CHART}/.argocd-source-${MATRIX_CHART%%/*}-"
+            source_suffix="-${MATRIX_CHART##*/}.yaml"
             for values_path in ${values_files}; do
               values_file=$(basename "$values_path")
               env=$(echo "$values_file" | sed -E 's/^values-([a-z0-9]+)(-.+)?\.yaml$/\1/')
@@ -83,22 +86,21 @@ jobs:
 
               parameters=()
               sources=()
-              if [[ "$env" != "$values_file" ]]; then
-                source_prefix="${MATRIX_CHART}/.argocd-source-${MATRIX_CHART%%/*}-${env}-"
-                source_suffix="-${MATRIX_CHART##*/}.yaml"
-                for source in "$source_prefix"*"$source_suffix"; do
-                  [[ -f "$source" ]] || continue
-                  source_region=${source#"$source_prefix"}
-                  source_region=${source_region%"$source_suffix"}
-                  if [[ -n "$region" ]]; then
-                    [[ "$source_region" == "$region" ]] || continue
-                  else
-                    # A dedicated regional values file gets its own render below.
-                    [[ ! -f "${MATRIX_CHART}/values-${env}-${source_region}.yaml" ]] || continue
-                  fi
-                  sources+=("$source")
-                done
-              fi
+              for source in "$source_prefix"*"$source_suffix"; do
+                [[ -f "$source" ]] || continue
+                # Extract $env-$region from the Argo CD source filename
+                config=${source#"$source_prefix"}
+                config=${config%"$source_suffix"}
+
+                # Prefer regional values. Otherwise strip the region (e.g. ent-dev-europe-west1 -> ent-dev).
+                if [[ ! -f "${MATRIX_CHART}/values-${config}.yaml" ]]; then
+                  config=${config%-*-*}
+                fi
+                [[ "$values_file" == "values-${config}.yaml" ]] && sources+=("$source")
+              done
+              # If there's a single source file that matches this values file
+              # convert Argo CD Helm parameters into NUL-delimited --set/--set-string
+              # arguments, preserving Helm list syntax and escaping literal commas.
               if (( ${#sources[@]} == 1 )); then
                 yq -o=json '.helm.parameters // [] | map(.value |= ((select(tag != "!!null") | to_string) // ""))' "${sources[0]}" |
                   jq --raw-output0 '.[] |
