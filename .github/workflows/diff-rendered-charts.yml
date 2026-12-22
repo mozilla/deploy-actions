@@ -231,6 +231,27 @@ jobs:
               });
             }
 
+      - name: publish Helm diff as a pull request artifact
+        if: steps.diff_helm_charts.outputs.changes_found == 'true'
+        uses: actions/github-script@v9.0.0
+        with:
+          script: |
+            const diff = require('fs').readFileSync('diff.log', 'utf8');
+            // Keep backticks in rendered manifests inside the Markdown code block.
+            let fence = '```';
+            for (const [run] of diff.matchAll(/`{3,}/g)) {
+              if (run.length >= fence.length) fence = run + '`';
+            }
+
+            await github.request('PUT /repos/{owner}/{repo}/pulls/{pull_number}/artifacts/{identifier}', {
+              ...context.repo,
+              pull_number: context.payload.pull_request.number,
+              identifier: 'helm-diff',
+              headers: { 'X-GitHub-Api-Version': '2026-03-10' },
+              commit_oid: context.payload.pull_request.head.sha,
+              body: [fence + 'diff', diff, fence].join('\n')
+            });
+
   evaulate_helm_chart_automerge:
     if: inputs.automerge_test
     runs-on: ubuntu-latest
