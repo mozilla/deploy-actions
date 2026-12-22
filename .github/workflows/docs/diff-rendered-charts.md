@@ -68,9 +68,9 @@ When changes are detected, a comment will be posted to the PR:
 ```diff
 Changes found in Helm charts.
 
-Changes found in chart: apps/my-service/k8s
---- shared/base-charts/apps/my-service/k8s/values-prod/my-service/templates/deployment.yaml
-+++ shared/head-charts/apps/my-service/k8s/values-prod/my-service/templates/deployment.yaml
+Changes found in chart: apps/k8s/my-service
+--- shared/base-charts/apps/k8s/my-service/values-prod/my-service/templates/deployment.yaml
++++ shared/head-charts/apps/k8s/my-service/values-prod/my-service/templates/deployment.yaml
 @@ -15,7 +15,7 @@
        containers:
        - name: my-service
