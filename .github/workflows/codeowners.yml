@@ -23,7 +23,7 @@ jobs:
       options: --cpus 1
     steps:
       - name: Clone Repository
-        uses: actions/checkout@v6.0.2
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
