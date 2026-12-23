@@ -1,7 +1,12 @@
 version: 2
 updates:
   - package-ecosystem: "github-actions"
-    directory: "/"
+    directories:
+      - "/"
+      - "/claude-review"
+      - "/claude-review/post"
+      - "/docker-build"
+      - "/docker-push"
     cooldown:
       default-days: 14
     schedule:
