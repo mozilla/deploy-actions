@@ -142,7 +142,7 @@ jobs:
           MATRIX_REF_NAME: ${{ matrix.ref.name }}
 
       - name: upload artifact
-        uses: actions/upload-artifact@v7.0.0
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: "shared-${{ matrix.ref.name }}-${{ steps.render.outputs.sanitized_name }}"
           path: "shared"
@@ -186,7 +186,7 @@ jobs:
       # Lets other jobs in this run (e.g. claude-review) read the diff without parsing comments.
       - name: upload diff artifact
         if: steps.diff_helm_charts.outputs.changes_found == 'true'
-        uses: actions/upload-artifact@v7.0.0
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: ${{ steps.diff_helm_charts.outputs.diff_artifact }}
           path: diff.log
