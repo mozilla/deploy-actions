@@ -275,19 +275,121 @@ jobs:
         with:
           script: |
             const diff = require('fs').readFileSync('diff.log', 'utf8');
-            // Keep backticks in rendered manifests inside the Markdown code block.
-            let fence = '```';
-            for (const [run] of diff.matchAll(/`{3,}/g)) {
-              if (run.length >= fence.length) fence = run + '`';
+            const escape = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+
+            function parseDiff(log) {
+              const charts = new Map();
+              for (const section of log.split(/^Changes found in chart: /m).slice(1)) {
+                const [chart, ...files] = section.split(/^diff -ruN /m);
+                const name = chart.trim();
+                if (!files.length || charts.has(name)) return null;
+                const templates = new Map();
+                const environments = new Set();
+                charts.set(name, { templates, environments });
+
+                for (const file of files) {
+                  const [, oldPath, newPath, ...lines] = file.split('\n');
+                  const prefix = '+++ shared/head-charts/' + name + '/';
+                  if (!oldPath?.startsWith('--- ') || !newPath?.startsWith(prefix) || !lines[0]?.startsWith('@@ ')) return null;
+                  const path = newPath.slice(prefix.length).split('\t')[0];
+                  const slash = path.indexOf('/');
+                  if (slash < 1) return null;
+                  const env = path.slice(0, slash);
+                  const template = path.slice(slash + 1);
+                  environments.add(env);
+                  if (!templates.has(template)) templates.set(template, new Map());
+                  const groups = templates.get(template);
+
+                  // Ignore file headers and timestamps. Keep hunk positions, context and whitespace.
+                  while (lines.at(-1) === '') lines.pop();
+                  const patch = lines.join('\n');
+                  if (!groups.has(patch)) {
+                    groups.set(patch, {
+                      envs: [],
+                      added: lines.filter(line => line.startsWith('+')).length,
+                      removed: lines.filter(line => line.startsWith('-')).length,
+                    });
+                  }
+                  groups.get(patch).envs.push(env);
+                }
+              }
+              return charts.size ? charts : null;
+            }
+
+            function renderReport(log) {
+              const charts = parseDiff(log);
+              const html = [`<!doctype html><html lang="en"><meta charset="utf-8">
+                <meta name="viewport" content="width=device-width,initial-scale=1">
+                <title>Helm diff</title><style>
+                :root { color-scheme:light dark; --border:#d1d9e0; --panel:#f6f8fa; --link:#0969da;
+                  --add:#116329; --del:#a40e26; --green:#dafbe1; --red:#ffebe9 }
+                @media(prefers-color-scheme:dark) {
+                  :root { --border:#3d444d; --panel:#151b23; --link:#79c0ff;
+                    --add:#7ee787; --del:#ffa198; --green:#123524; --red:#451c24 }
+                }
+                body { font:14px/1.5 system-ui; margin:16px; overflow-wrap:anywhere }
+                a,.hunk { color:var(--link) }
+                .scroll,pre { overflow:auto }
+                table { width:100%; border-collapse:collapse }
+                th,td { padding:8px 12px; border:1px solid var(--border); text-align:center; white-space:nowrap }
+                th:first-child { text-align:left; white-space:normal }
+                thead,summary,.hunk { background:var(--panel) }
+                details { border:1px solid var(--border); border-radius:6px; margin:8px 0; overflow:hidden }
+                details:target { outline:2px solid var(--link) }
+                details { scroll-margin-top:5rem }
+                summary { cursor:pointer; padding:8px 12px; font-weight:600 }
+                pre { margin:0; font:13px/1.55 ui-monospace,monospace }
+                code { display:block; width:max-content; min-width:100% }
+                code span { display:block; padding:0 12px }
+                .add { color:var(--add) } .del { color:var(--del) }
+                code .add { background:var(--green) } code .del { background:var(--red) }
+                </style><body id="top"><h1>Helm diff</h1>`];
+              if (!charts) return html.join('') + '<pre>' + escape(log) + '</pre></body></html>';
+
+              html.push('<p>Counts show lines added and removed. A dash means no diff was reported. Identical diffs are shown once.</p>');
+              const sections = [];
+              let id = 0;
+              for (const [chart, { templates, environments }] of charts) {
+                const envs = [...environments].sort();
+                const commonPrefix = envs.every(key => key.startsWith('values-') && key.length > 7);
+                const label = env => escape(commonPrefix ? env.slice(7) : env);
+                const heading = '<h2>' + escape(chart) + '</h2>';
+                html.push(heading, '<div class="scroll"><table><thead><tr><th>Template</th>');
+                for (const env of envs) html.push('<th>' + label(env) + '</th>');
+                html.push('</tr></thead><tbody>');
+                sections.push(heading);
+                for (const [template, groups] of templates) {
+                  html.push('<tr><th scope="row">' + escape(template) + '</th>');
+                  sections.push('<h3>' + escape(template) + '</h3>');
+                  const links = new Map();
+                  for (const [patch, group] of groups) {
+                    const anchor = 'diff-' + ++id;
+                    const counts = `<span class="add">+${group.added}</span> <span class="del">−${group.removed}</span>`;
+                    for (const env of group.envs) links.set(env, `<a href="#${anchor}">${counts}</a>`);
+                    sections.push(`<details open id="${anchor}"><summary>${group.envs.map(label).join(' · ')} &nbsp; ${counts}</summary><pre><code>`);
+                    for (const line of patch.split('\n')) {
+                      const style = ({ '+': 'add', '-': 'del', '@': 'hunk' })[line[0]] || '';
+                      sections.push(`<span class="${style}">${escape(line)}</span>`);
+                    }
+                    sections.push('</code></pre></details>');
+                  }
+                  for (const env of envs) html.push('<td>' + (links.get(env) || '—') + '</td>');
+                  html.push('</tr>');
+                  sections.push('<a href="#top">Back to summary</a>');
+                }
+                html.push('</tbody></table></div>');
+              }
+              return html.join('') + sections.join('') + '</body></html>';
             }
 
             await github.request('PUT /repos/{owner}/{repo}/pulls/{pull_number}/artifacts/{identifier}', {
               ...context.repo,
               pull_number: context.payload.pull_request.number,
-              identifier: 'helm-diff',
+              identifier: 'helm-diff-html',
+              type: 'embedded_html',
               headers: { 'X-GitHub-Api-Version': '2026-03-10' },
               commit_oid: context.payload.pull_request.head.sha,
-              body: [fence + 'diff', diff, fence].join('\n')
+              body: renderReport(diff)
             });
 
   evaulate_helm_chart_automerge:

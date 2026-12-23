@@ -7,7 +7,18 @@ Renders Helm charts from both the base and head refs of a pull request and posts
 - Detects changed Helm charts in pull requests
 - Renders charts with all values files (supports multi-layer configurations)
 - Posts a unified diff as a PR comment, minimizing the previous diff comment on each push
+- Publishes an HTML report named `helm-diff-html` in the PR’s Artifacts tab
 - Uploads `diff.log` as an artifact and exposes it to later jobs
+
+## Reading the HTML report
+
+Each chart has a table of changed templates by values file. Select a line count to jump to
+the corresponding unified diff. A dash means no change was reported for that combination.
+Only values files with changes appear in the table.
+
+Within a template, environments share a collapsible diff only when the complete hunks match,
+including line numbers, context, and whitespace. File paths and timestamps are ignored.
+If the output cannot be parsed, the report displays the original diff as plain text.
 
 ## Inputs
 
