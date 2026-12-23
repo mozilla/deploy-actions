@@ -12,6 +12,7 @@ See their documentation for more details on some of these inputs.
 - Builds and tags the Docker image using [`docker-build`]
 - Provides an optional hook to run a `postbuild_script` after building (e.g. for running tests)
 - Pushes the image to GCP Artifact Registry (and optionally GitHub Container Registry) using [`docker-push`]
+- Optionally signs build provenance for the GAR image and creates a GitHub Linked Artifacts storage record
 
 ## Inputs
 
@@ -31,6 +32,7 @@ See their documentation for more details on some of these inputs.
 | `gar_location`                          | false    | string  | Artifact Registry location. (default: `"us"`)                                                                   |
 | `service_account_name`                  | false    | string  | GCP service account for pushing to registry. (default: `"artifact-writer"`)                                     |
 | `enable_attestations`                   | false    | boolean | Enable SBOM and provenance attestations for supply chain security. (default: `false`)                           |
+| `enable_github_attestations`            | false    | boolean | Sign GAR image provenance with GitHub and create a Linked Artifacts storage record. (default: `false`)         |
 | `push`                                  | false    | boolean | Set to false to validate build steps without pushing to repository. (default: `true`)                           |
 | `environment`                           | false    | string  | GitHub Actions environment to run the job in, e.g. `build`. (default: none)                                     |
 
@@ -59,6 +61,21 @@ When enabled, generates SBOM (Software Bill of Materials) and provenance attesta
 Attestations are automatically attached to images and preserved when pushed to GAR/GHCR. When enabled, the workflow configures Docker's containerd image store to support generating attestations while maintaining the build → test → push workflow pattern.
 
 **Note**: Enabling attestations switches Docker to use the containerd image store, which [requires additional disk space](https://docs.docker.com/engine/storage/containerd/#disk-space-usage) compared to the default image store. Consider this when running on disk-constrained runners.
+
+### `enable_github_attestations`
+
+When both `enable_github_attestations` and `push` are true, the workflow uses [`docker-push`] to
+sign provenance for the published GAR digest, attach the bundle in GAR, and create a storage record
+under **Linked Artifacts** in the calling repository's organization. This option works independently of
+`enable_attestations`, which configures BuildKit's SBOM and provenance. See the
+[GitHub artifact attestations guide][github-attestations].
+
+**Pull request builds:** On `pull_request` events, this workflow checks out the PR head commit
+(`github.event.pull_request.head.sha`). GitHub's attestation can record the
+[PR merge commit](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request)
+as the source revision. The attestation still identifies the published image by digest, but the
+recorded commit may include base branch changes that the image does not contain. To identify the
+exact commit checked out for the build, check the **Checkout Repository** step in the workflow run.
 
 ### Default `prebuild_script`
 
@@ -100,6 +117,8 @@ For detailed examples and implementation guidance, see:
 
 ## Permissions
 
+- `artifact-metadata: write` (required when publishing with `enable_github_attestations: true`)
+- `attestations: write` (required when publishing with `enable_github_attestations: true`)
 - `contents: read` (required)
 - `id-token: write` (required: for GCP authentication)
 - `packages: write` (optional: for GHCR publishing)
@@ -121,10 +140,13 @@ jobs:
   build-and-push:
     secrets: inherit
     permissions:
+      artifact-metadata: write
+      attestations: write
       contents: read
       id-token: write
     uses: mozilla/deploy-actions/.github/workflows/build-and-push.yml@main
     with:
+      enable_github_attestations: true
       image_name: your-service
       gar_name: your-tenant-prod
       project_id: moz-fx-you-tenant-prod
@@ -170,3 +192,4 @@ wiki page may include some answers, specifically around permissions issues.
 [how-to]: https://mozilla-hub.atlassian.net/wiki/spaces/SRE/pages/997163545/How+to+Publish+Container+Images+to+GAR
 [ghcr-visibility-bug]: https://bugzilla.mozilla.org/enter_bug.cgi?product=mozilla.org&component=Github%3A+Administration
 [ghcr-visibility-example]: https://bugzilla.mozilla.org/show_bug.cgi?id=2009036
+[github-attestations]: https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations

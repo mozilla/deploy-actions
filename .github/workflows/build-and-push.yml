@@ -69,6 +69,11 @@ on:
         type: boolean
         default: false
         description: Enable SBOM and provenance attestations for supply chain security
+      enable_github_attestations:
+        required: false
+        type: boolean
+        default: false
+        description: Sign GAR image provenance with GitHub and create a Linked Artifacts storage record
       push:
         required: false
         type: boolean
@@ -152,3 +157,4 @@ jobs:
           gar_location: ${{ inputs.gar_location }}
           workload_identity_pool_project_number: ${{ inputs.workload_identity_pool_project_number }}
           service_account_name: ${{ inputs.service_account_name }}
+          enable_github_attestations: ${{ inputs.enable_github_attestations }}

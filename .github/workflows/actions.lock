@@ -4,6 +4,7 @@
 version: 'v0.0.3'
 workflows:
     '.github/workflows/build-and-push.yml':
+        - 'actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6'
         - 'actions/checkout@v6.0.2'
         - 'docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83'
         - 'docker/login-action@74a5d142397b4f367a81961eba4e8cd7edddf772'
@@ -46,6 +47,11 @@ workflows:
         - 'actions/checkout@v6.0.2'
         - 'zizmorcore/zizmor-action@v0.8.1'
 dependencies:
+    'actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6':
+        ref: 'v4.2.2'
+        commit: 'sha1-1e69f48acb82d1966a394da916b4c1698aa569d6'
+        owner_id: 44036562
+        repo_id: 760701061
     'actions/checkout@v6.0.2':
         ref: 'v6.0.2'
         commit: 'sha1-de0fac2e4500dabe0009e67214ff5f5447ce83dd'
