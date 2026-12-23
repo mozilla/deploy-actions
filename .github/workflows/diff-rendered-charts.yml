@@ -67,16 +67,52 @@ jobs:
 
       - name: render ${{ matrix.chart }} from ${{ matrix.ref.name }} ref
         id: render
+        shell: bash
         run: |
           mkdir -p shared/${MATRIX_REF_NAME}-charts
           if [ -f "${MATRIX_CHART}/Chart.yaml" ]; then
             helm dependency update "${MATRIX_CHART}"
-            values_files=$(find "$MATRIX_CHART" -maxdepth 1 -type f \( -name '*values*.yaml' -o -name '*values*.yml' \) ! \( -name 'values.yaml' -o -name 'values.yml' \))
+            values_files=$(find "$MATRIX_CHART" -maxdepth 1 -type f \( -name '*values*.yaml' -o -name '*values*.yml' \) ! \( -name 'values.yaml' -o -name 'values.yml' -o -name '.argocd-source-*.yaml' \))
+            parameter_args_file=$(mktemp)
+            trap 'rm -f "$parameter_args_file"' EXIT
 
+            # Argo CD source files follow .argocd-source-$tenant-$env-$region-$chart.yaml
+            source_prefix="${MATRIX_CHART}/.argocd-source-${MATRIX_CHART%%/*}-"
+            source_suffix="-${MATRIX_CHART##*/}.yaml"
             for values_path in ${values_files}; do
               values_file=$(basename "$values_path")
               env=$(echo "$values_file" | sed -E 's/^values-([a-z0-9]+)(-.+)?\.yaml$/\1/')
               region=$(echo "$values_file" | sed -nE "s/^values-${env}-(.+)\.yaml$/\1/p")
+
+              parameters=()
+              sources=()
+              for source in "$source_prefix"*"$source_suffix"; do
+                [[ -f "$source" ]] || continue
+                # Extract $env-$region from the Argo CD source filename
+                config=${source#"$source_prefix"}
+                config=${config%"$source_suffix"}
+
+                # Prefer regional values. Otherwise strip the region (e.g. ent-dev-europe-west1 -> ent-dev).
+                if [[ ! -f "${MATRIX_CHART}/values-${config}.yaml" ]]; then
+                  config=${config%-*-*}
+                fi
+                [[ "$values_file" == "values-${config}.yaml" ]] && sources+=("$source")
+              done
+              # If there's a single source file that matches this values file
+              # convert Argo CD Helm parameters into NUL-delimited --set/--set-string
+              # arguments, preserving Helm list syntax and escaping literal commas.
+              if (( ${#sources[@]} == 1 )); then
+                yq -o=json '.helm.parameters // [] | map(.value |= ((select(tag != "!!null") | to_string) // ""))' "${sources[0]}" |
+                  jq --raw-output0 '.[] |
+                    (if .forcestring == true then "--set-string" else "--set" end),
+                    (.name + "=" + (.value |
+                      if startswith("{") and endswith("}") then . else gsub("(?<!\\\\),"; "\\,") end))' > "$parameter_args_file"
+                while IFS= read -r -d '' arg; do
+                  parameters+=("$arg")
+                done < "$parameter_args_file"
+              elif (( ${#sources[@]} > 1 )); then
+                echo "Multiple Argo CD source files match ${values_path}. Rendering with values files only."
+              fi
 
               output_name=$(basename "$values_file" .yaml)
               render_path="shared/${MATRIX_REF_NAME}-charts/${MATRIX_CHART}/${output_name}"
@@ -88,12 +124,14 @@ jobs:
                   -f "${MATRIX_CHART}/values.yaml" \
                   -f "${MATRIX_CHART}/values-${env}.yaml" \
                   -f "${MATRIX_CHART}/${values_file}" \
+                  "${parameters[@]}" \
                   --output-dir "$render_path"
               else
                 # Only base + environment file
                 helm template "${MATRIX_CHART}" \
                   -f "${MATRIX_CHART}/values.yaml" \
                   -f "${MATRIX_CHART}/${values_file}" \
+                  "${parameters[@]}" \
                   --output-dir "$render_path"
               fi
            done
