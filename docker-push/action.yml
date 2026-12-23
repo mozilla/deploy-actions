@@ -41,14 +41,14 @@ runs:
         token_format: access_token
         create_credentials_file: false
     - name: Log in to GAR
-      uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 #v3.7.0
+      uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
       with:
         registry: ${{ inputs.gar_location }}-docker.pkg.dev
         username: oauth2accesstoken
         password: "${{ steps.gcp_auth.outputs.access_token }}"
     - name: Log in to GitHub Container Registry
       if: inputs.should_authenticate_to_ghcr == 'true'
-      uses: docker/login-action@74a5d142397b4f367a81961eba4e8cd7edddf772
+      uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
       with:
         registry: ghcr.io
         username: ${{ github.actor }}
